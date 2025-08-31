@@ -1,5 +1,7 @@
 package com.atmsystem.models;
 
+import java.util.Date;
+
 public class Transaction {
     private String type;   // "Depósito", "Retiro", "Transferencia"
     private double amount;

@@ -1,5 +1,13 @@
 package com.atmsystem.services;
 
+import com.atmsystem.db.DatabaseConnection;
+import com.atmsystem.models.Transaction;
+import com.atmsystem.models.User;
+
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
+
 public class TransactionService {
 
     // Registrar transacción simple
