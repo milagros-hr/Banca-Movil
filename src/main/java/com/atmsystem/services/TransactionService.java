@@ -1,232 +1,134 @@
 package com.atmsystem.services;
 
-import com.atmsystem.db.DatabaseConnection;
+import com.atmsystem.dao.AccountDAO;
+import com.atmsystem.dao.TransactionDAO;
+import com.atmsystem.models.Account;
 import com.atmsystem.models.Transaction;
-import com.atmsystem.models.User;
+import com.atmsystem.models.Transaction.TipoTransaccion;
 
-import java.sql.*;
-import java.util.ArrayList;
+import java.math.BigDecimal;
 import java.util.List;
 
+/**
+ * Servicio de Transacciones
+ * Lógica de negocio para operaciones bancarias
+ */
 public class TransactionService {
-
-    // Registrar transacción simple
-    public static void registerTransaction(User user, String type, double amount) {
-        Integer userId = UserService.getUserIdByUsername(user.getUsername());
-        if (userId == null) return;
-
-        String sql = "INSERT INTO transactions (user_id, type, amount) VALUES (?, ?, ?)";
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-
-            ps.setInt(1, userId);
-            ps.setString(2, type);
-            ps.setBigDecimal(3, java.math.BigDecimal.valueOf(amount));
-            ps.executeUpdate();
-
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
+    private final AccountDAO accountDAO;
+    private final TransactionDAO transactionDAO;
+    
+    public TransactionService() {
+        this.accountDAO = new AccountDAO();
+        this.transactionDAO = new TransactionDAO();
     }
+    
+    /**
+     * Realizar transferencia entre cuentas
+     * ✅ CORREGIDO: Ahora pasa la descripción a AccountDAO.transferir()
+     */
+    public boolean transfer(Account cuentaOrigen, String numeroCuentaDestino, BigDecimal monto, String descripcion) {
 
-    // Obtener historial
-    public static List<Transaction> getTransactions(User user) {
-        List<Transaction> list = new ArrayList<>();
-        Integer userId = UserService.getUserIdByUsername(user.getUsername());
-        if (userId == null) return list;
+        if (cuentaOrigen == null || numeroCuentaDestino == null || monto == null) return false;
+        if (monto.compareTo(BigDecimal.ZERO) <= 0) return false;
+        if (monto.compareTo(cuentaOrigen.getSaldo()) > 0) return false;
 
-        String sql = "SELECT type, amount, date FROM transactions WHERE user_id = ? ORDER BY date DESC";
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
+        // Verificar cuenta destino
+        Account cuentaDestino = accountDAO.obtenerPorNumero(numeroCuentaDestino);
+        if (cuentaDestino == null) return false;
+        if (cuentaDestino.getId() == cuentaOrigen.getId()) return false;
 
-            ps.setInt(1, userId);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Transaction t = new Transaction(
-                            rs.getString("type"),
-                            rs.getBigDecimal("amount").doubleValue()
-                    );
-                    // Ajusta la fecha del objeto (opcional: tu modelo crea Date ahora mismo)
-                    // Si quieres la fecha exacta de DB, podrías extender el modelo para setDate(...)
-                    list.add(t);
-                }
-            }
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
-        return list;
+        // Preparar descripción
+        String desc = (descripcion != null && !descripcion.isEmpty())
+                ? descripcion
+                : "Transferencia a " + numeroCuentaDestino;
+
+        // ✅ SOLUCIÓN: Pasamos la descripción al método transferir()
+        // AccountDAO.transferir() se encarga de registrar la transacción internamente
+        boolean exito = accountDAO.transferir(
+            cuentaOrigen.getId(), 
+            cuentaDestino.getId(), 
+            monto,
+            desc  // ← Ahora pasamos la descripción personalizada
+        );
+        
+        return exito;
     }
+    
+    /**
+     * Realizar recarga / depósito
+     */
+    public boolean recharge(Account cuenta, BigDecimal monto) {
+        if (cuenta == null || monto == null) return false;
+        if (monto.compareTo(new BigDecimal("1.00")) < 0) return false;
+        if (monto.compareTo(new BigDecimal("10000.00")) > 0) return false;
 
-    // Depósito (transacción atómica)
-    public static boolean deposit(User user, double amount) {
-        if (amount <= 0) return false;
+        boolean exito = accountDAO.depositar(cuenta.getId(), monto);
 
-        String updateSql = "UPDATE users SET balance = balance + ? WHERE username = ?";
-        String insertSql = "INSERT INTO transactions (user_id, type, amount) VALUES (?, ?, ?)";
+        if (exito) {
+            Transaction transaccion = new Transaction(
+                TipoTransaccion.RECARGA,
+                monto,
+                "Recarga de saldo"
+            );
+            transaccion.setCuentaOrigenId(cuenta.getId());
+            transactionDAO.registrar(transaccion);
 
-        try (Connection con = DatabaseConnection.getConnection()) {
-            con.setAutoCommit(false);
-
-            // 1) Actualizar saldo
-            try (PreparedStatement ps = con.prepareStatement(updateSql)) {
-                ps.setBigDecimal(1, java.math.BigDecimal.valueOf(amount));
-                ps.setString(2, user.getUsername());
-                if (ps.executeUpdate() != 1) {
-                    con.rollback();
-                    return false;
-                }
-            }
-
-            // 2) Insertar transacción
-            Integer userId = UserService.getUserIdByUsername(user.getUsername());
-            if (userId == null) {
-                con.rollback();
-                return false;
-            }
-            try (PreparedStatement ps = con.prepareStatement(insertSql)) {
-                ps.setInt(1, userId);
-                ps.setString(2, "Depósito");
-                ps.setBigDecimal(3, java.math.BigDecimal.valueOf(amount));
-                ps.executeUpdate();
-            }
-
-            con.commit();
-
-            // 3) Actualiza el objeto en memoria (para UI)
-            user.setBalance(user.getBalance() + amount);
-            return true;
-
-        } catch (SQLException e) {
-            e.printStackTrace();
-            return false;
+            // actualizar copia local
+            cuenta.setSaldo(cuenta.getSaldo().add(monto));
         }
+
+        return exito;
     }
+    
+    /**
+     * Pago de servicios
+     */
+    public boolean payService(Account cuenta, String servicio, String codigo, BigDecimal monto) {
 
-    // Retiro (con verificación de saldo)
-    public static boolean withdraw(User user, double amount) {
-        if (amount <= 0) return false;
+        if (cuenta == null || servicio == null || monto == null) return false;
+        if (monto.compareTo(BigDecimal.ZERO) <= 0) return false;
+        if (monto.compareTo(cuenta.getSaldo()) > 0) return false;
 
-        String selectSql = "SELECT balance FROM users WHERE username = ? FOR UPDATE";
-        String updateSql = "UPDATE users SET balance = balance - ? WHERE username = ?";
-        String insertSql = "INSERT INTO transactions (user_id, type, amount) VALUES (?, ?, ?)";
+        boolean exito = accountDAO.pagarServicio(cuenta.getId(), monto);
 
-        try (Connection con = DatabaseConnection.getConnection()) {
-            con.setAutoCommit(false);
+        if (exito) {
+            Transaction transaccion = new Transaction(
+                TipoTransaccion.PAGO_SERVICIO,
+                monto,
+                "Pago " + servicio + 
+                    ((codigo != null && !codigo.isEmpty()) ? " - Código: " + codigo : "")
+            );
+            transaccion.setCuentaOrigenId(cuenta.getId());
+            transactionDAO.registrar(transaccion);
 
-            // 1) Leer saldo actual con bloqueo
-            double current;
-            try (PreparedStatement ps = con.prepareStatement(selectSql)) {
-                ps.setString(1, user.getUsername());
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) { con.rollback(); return false; }
-                    current = rs.getBigDecimal("balance").doubleValue();
-                }
-            }
-            if (current < amount) { con.rollback(); return false; }
-
-            // 2) Actualizar saldo
-            try (PreparedStatement ps = con.prepareStatement(updateSql)) {
-                ps.setBigDecimal(1, java.math.BigDecimal.valueOf(amount));
-                ps.setString(2, user.getUsername());
-                ps.executeUpdate();
-            }
-
-            // 3) Insertar transacción
-            Integer userId = UserService.getUserIdByUsername(user.getUsername());
-            if (userId == null) { con.rollback(); return false; }
-            try (PreparedStatement ps = con.prepareStatement(insertSql)) {
-                ps.setInt(1, userId);
-                ps.setString(2, "Retiro");
-                ps.setBigDecimal(3, java.math.BigDecimal.valueOf(-amount));
-                ps.executeUpdate();
-            }
-
-            con.commit();
-
-            // 4) Actualiza objeto en memoria
-            user.setBalance(user.getBalance() - amount);
-            return true;
-
-        } catch (SQLException e) {
-            e.printStackTrace();
-            return false;
+            // actualizar copia local
+            cuenta.setSaldo(cuenta.getSaldo().subtract(monto));
         }
+
+        return exito;
     }
-
-    // Transferencia atómica (de 'from' a 'cuenta destino')
-    public static boolean transfer(User fromUser, String targetAccountNumber, double amount) {
-        if (amount <= 0) return false;
-
-        String selectFrom = "SELECT id, balance FROM users WHERE username = ? FOR UPDATE";
-        String selectTo   = "SELECT id FROM users WHERE account_number = ? FOR UPDATE";
-        String updateFrom = "UPDATE users SET balance = balance - ? WHERE id = ?";
-        String updateTo   = "UPDATE users SET balance = balance + ? WHERE id = ?";
-        String insertTx   = "INSERT INTO transactions (user_id, type, amount) VALUES (?, ?, ?)";
-
-        try (Connection con = DatabaseConnection.getConnection()) {
-            con.setAutoCommit(false);
-
-            int fromId;
-            double fromBalance;
-
-            // 1) Bloquear y leer origen
-            try (PreparedStatement ps = con.prepareStatement(selectFrom)) {
-                ps.setString(1, fromUser.getUsername());
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) { con.rollback(); return false; }
-                    fromId = rs.getInt("id");
-                    fromBalance = rs.getBigDecimal("balance").doubleValue();
-                }
-            }
-            if (fromBalance < amount) { con.rollback(); return false; }
-
-            // 2) Bloquear y leer destino
-            int toId;
-            try (PreparedStatement ps = con.prepareStatement(selectTo)) {
-                ps.setString(1, targetAccountNumber);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) { con.rollback(); return false; }
-                    toId = rs.getInt("id");
-                }
-            }
-
-            // 3) Actualizar saldos
-            try (PreparedStatement ps = con.prepareStatement(updateFrom)) {
-                ps.setBigDecimal(1, java.math.BigDecimal.valueOf(amount));
-                ps.setInt(2, fromId);
-                ps.executeUpdate();
-            }
-            try (PreparedStatement ps = con.prepareStatement(updateTo)) {
-                ps.setBigDecimal(1, java.math.BigDecimal.valueOf(amount));
-                ps.setInt(2, toId);
-                ps.executeUpdate();
-            }
-
-            // 4) Insertar transacciones para ambos
-            try (PreparedStatement ps = con.prepareStatement(insertTx)) {
-                // Origen: negativa
-                ps.setInt(1, fromId);
-                ps.setString(2, "Transferencia a " + targetAccountNumber);
-                ps.setBigDecimal(3, java.math.BigDecimal.valueOf(-amount));
-                ps.executeUpdate();
-            }
-            try (PreparedStatement ps = con.prepareStatement(insertTx)) {
-                // Destino: positiva
-                ps.setInt(1, toId);
-                ps.setString(2, "Transferencia de " + fromUser.getAccountNumber());
-                ps.setBigDecimal(3, java.math.BigDecimal.valueOf(amount));
-                ps.executeUpdate();
-            }
-
-            con.commit();
-
-            // 5) Actualizar objeto en memoria (UI)
-            fromUser.setBalance(fromUser.getBalance() - amount);
-            return true;
-
-        } catch (SQLException e) {
-            e.printStackTrace();
-            return false;
-        }
+    
+    /**
+     * Historial completo o limitado
+     */
+    public List<Transaction> getTransactionHistory(Account cuenta, int limit) {
+        if (cuenta == null) return null;
+        return transactionDAO.obtenerPorCuenta(cuenta.getId(), limit);
+    }
+    
+    /**
+     * Últimas transacciones (para dashboard)
+     */
+    public List<Transaction> getRecentTransactions(Account cuenta, int count) {
+        if (cuenta == null) return null;
+        return transactionDAO.obtenerUltimas(cuenta.getId(), count);
+    }
+    
+    public boolean validateAmount(BigDecimal monto) {
+        return monto != null && monto.compareTo(BigDecimal.ZERO) > 0;
+    }
+    
+    public boolean hasSufficientBalance(Account cuenta, BigDecimal monto) {
+        return cuenta != null && monto != null && cuenta.getSaldo().compareTo(monto) >= 0;
     }
 }

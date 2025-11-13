@@ -1,127 +1,63 @@
 package com.atmsystem.services;
 
-import com.atmsystem.db.DatabaseConnection;
+import com.atmsystem.dao.UserDAO;
 import com.atmsystem.models.User;
 
-import java.sql.*;
-import java.util.ArrayList;
-import java.util.List;
-
+/**
+ * Servicio de Usuario
+ * Lógica de negocio relacionada con usuarios
+ */
 public class UserService {
-
-    // Crea usuario (registro)
-    public static boolean addUser(User user) {
-        String sql = "INSERT INTO users (username, password, account_number, balance) VALUES (?, ?, ?, ?)";
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-
-            ps.setString(1, user.getUsername());
-            ps.setString(2, user.getPassword()); // plano por ahora
-            ps.setString(3, user.getAccountNumber());
-            ps.setBigDecimal(4, java.math.BigDecimal.valueOf(user.getBalance()));
-
-            return ps.executeUpdate() == 1;
-
-        } catch (SQLException e) {
-            e.printStackTrace();
+    private UserDAO userDAO;
+    
+    public UserService() {
+        this.userDAO = new UserDAO();
+    }
+    
+    /**
+     * Obtener usuario por ID
+     */
+    public User getUserById(int id) {
+        return userDAO.obtenerPorId(id);
+    }
+    
+    /**
+     * Obtener usuario por DNI
+     */
+    public User getUserByDni(String dni) {
+        return userDAO.obtenerPorDni(dni);
+    }
+    
+    /**
+     * Validar DNI (8 dígitos numéricos)
+     */
+    public boolean validateDni(String dni) {
+        if (dni == null || dni.isEmpty()) {
             return false;
         }
+        
+        return dni.length() == 8 && dni.matches("\\d+");
     }
-
-    public static User findByUsername(String username) {
-        String sql = "SELECT username, password, account_number, balance FROM users WHERE username = ?";
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-
-            ps.setString(1, username);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return new User(
-                            rs.getString("username"),
-                            rs.getString("password"),
-                            rs.getString("account_number"),
-                            rs.getBigDecimal("balance").doubleValue()
-                    );
-                }
-            }
-        } catch (SQLException e) {
-            e.printStackTrace();
+    
+    /**
+     * Validar email
+     */
+    public boolean validateEmail(String email) {
+        if (email == null || email.isEmpty()) {
+            return false;
         }
-        return null;
+        
+        return email.contains("@") && email.contains(".");
     }
-
-    public static User findByAccountNumber(String accountNumber) {
-        String sql = "SELECT username, password, account_number, balance FROM users WHERE account_number = ?";
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-
-            ps.setString(1, accountNumber);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return new User(
-                            rs.getString("username"),
-                            rs.getString("password"),
-                            rs.getString("account_number"),
-                            rs.getBigDecimal("balance").doubleValue()
-                    );
-                }
-            }
-        } catch (SQLException e) {
-            e.printStackTrace();
+    
+    /**
+     * Validar contraseña
+     */
+    public boolean validatePassword(String password) {
+        if (password == null || password.isEmpty()) {
+            return false;
         }
-        return null;
-    }
-
-    public static List<User> getAllUsers() {
-        String sql = "SELECT username, password, account_number, balance FROM users";
-        List<User> list = new ArrayList<>();
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-
-            while (rs.next()) {
-                list.add(new User(
-                        rs.getString("username"),
-                        rs.getString("password"),
-                        rs.getString("account_number"),
-                        rs.getBigDecimal("balance").doubleValue()
-                ));
-            }
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
-        return list;
-    }
-
-    // Helpers
-
-    public static Integer getUserIdByUsername(String username) {
-        String sql = "SELECT id FROM users WHERE username = ?";
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-
-            ps.setString(1, username);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) return rs.getInt("id");
-            }
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
-        return null;
-    }
-
-    public static Integer getUserIdByAccountNumber(String accountNumber) {
-        String sql = "SELECT id FROM users WHERE account_number = ?";
-        try (Connection con = DatabaseConnection.getConnection();
-             PreparedStatement ps = con.prepareStatement(sql)) {
-
-            ps.setString(1, accountNumber);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) return rs.getInt("id");
-            }
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
-        return null;
+        
+        return password.length() >= 4;
     }
 }

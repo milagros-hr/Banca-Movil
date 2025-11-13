@@ -1,42 +1,108 @@
 package com.atmsystem.models;
 
+import java.time.LocalDateTime;
+
 public class User {
-    private String username;
-    private String password;
-    private String accountNumber; // 👈 obligatorio desde el constructor
-    private double balance;
-
-    // Constructor único (obligatorio con cuenta)
-    public User(String username, String password, String accountNumber, double balance) {
-        this.username = username;
-        this.password = password;
-        this.accountNumber = accountNumber;
-        this.balance = balance;
+    private int id;
+    private String dni;
+    private String nombre;
+    private String apellido;
+    private String email;
+    private String telefono;
+    private String passwordHash;
+    private LocalDateTime fechaCreacion;
+    private boolean activo;
+    
+    // Constructor vacío
+    public User() {}
+    
+    // Constructor con parámetros básicos
+    public User(int id, String dni, String nombre, String apellido) {
+        this.id = id;
+        this.dni = dni;
+        this.nombre = nombre;
+        this.apellido = apellido;
+    }
+    
+    
+    public int getId() { 
+        return id; 
+    }
+    
+    public void setId(int id) { 
+        this.id = id; 
+    }
+    
+    public String getDni() { 
+        return dni; 
+    }
+    
+    public void setDni(String dni) { 
+        this.dni = dni; 
+    }
+    
+    public String getNombre() { 
+        return nombre; 
+    }
+    
+    public void setNombre(String nombre) { 
+        this.nombre = nombre; 
+    }
+    
+    public String getApellido() { 
+        return apellido; 
+    }
+    
+    public void setApellido(String apellido) { 
+        this.apellido = apellido; 
+    }
+    
+    public String getEmail() { 
+        return email; 
+    }
+    
+    public void setEmail(String email) { 
+        this.email = email; 
+    }
+    
+    public String getTelefono() { 
+        return telefono; 
+    }
+    
+    public void setTelefono(String telefono) { 
+        this.telefono = telefono; 
+    }
+    
+    public String getPasswordHash() { 
+        return passwordHash; 
+    }
+    
+    public void setPasswordHash(String passwordHash) { 
+        this.passwordHash = passwordHash; 
+    }
+    
+    public LocalDateTime getFechaCreacion() { 
+        return fechaCreacion; 
+    }
+    
+    public void setFechaCreacion(LocalDateTime fechaCreacion) { 
+        this.fechaCreacion = fechaCreacion; 
+    }
+    
+    public boolean isActivo() { 
+        return activo; 
+    }
+    
+    public void setActivo(boolean activo) { 
+        this.activo = activo; 
+    }
+    
+    public String getNombreCompleto() { 
+        return nombre + " " + apellido; 
     }
 
-    // Getters
-    public String getUsername() {
-        return username;
-    }
-
-    public String getPassword() {
-        return password;
-    }
-
-    public String getAccountNumber() {
-        return accountNumber;
-    }
-
-    public double getBalance() {
-        return balance;
-    }
-
-    // Setters (solo para los que pueden cambiar en el futuro)
-    public void setPassword(String password) {
-        this.password = password;
-    }
-
-    public void setBalance(double balance) {
-        this.balance = balance;
+    @Override
+    public String toString() {
+        return "User{id=" + id + ", dni='" + dni + "', nombre='" + nombre + "'}";
     }
 }
